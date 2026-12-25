@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#07101c"><title>Parchhai — Firefly in the Dark</title>
+<style>
+:root{color-scheme:dark;--gold:#ffd866;--ink:#07101c;--muted:#a9b8c5}*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden;background:var(--ink);color:#f4f0d8;font:16px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}canvas{display:block;width:100%;height:100%;touch-action:none}#hud{position:fixed;inset:env(safe-area-inset-top) 0 auto;display:flex;align-items:center;justify-content:space-between;padding:12px 16px;pointer-events:none;text-shadow:0 2px 8px #000}#stats{display:flex;gap:16px;font-weight:700;font-size:14px}#stats span{white-space:nowrap}#lightWrap{position:fixed;top:54px;left:16px;right:16px;height:7px;border-radius:9px;background:#ffffff25;overflow:hidden;pointer-events:none}#light{height:100%;width:100%;background:linear-gradient(90deg,#ff526d,#ffd866);border-radius:9px;transition:width .12s}#tools{position:fixed;right:12px;top:calc(env(safe-area-inset-top) + 8px);display:flex;gap:7px}button{font:inherit;font-weight:700;border:1px solid #ffffff25;border-radius:14px;padding:10px 14px;background:#142638;color:#f4f0d8;cursor:pointer}button:active{transform:scale(.97)}#tools button{pointer-events:auto;padding:8px 11px;background:#0c1b2bdb}#veil{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at center,#163b3bdb,#050a13f5 75%);text-align:center}#veil[hidden]{display:none}.panel{width:min(440px,100%);padding:28px 22px;border:1px solid #ffffff20;border-radius:26px;background:#071321e8;box-shadow:0 20px 80px #0009}h1{font-family:Georgia,serif;font-size:clamp(42px,12vw,66px);line-height:1;margin:0;color:var(--gold);text-shadow:0 0 28px #ff9e36aa}#sub{color:#a9b8c5;letter-spacing:.12em;text-transform:uppercase;font-size:11px;margin:10px 0 18px}p{max-width:34ch;margin:14px auto 22px;color:#d9e1df}.primary{background:linear-gradient(135deg,#ffe58a,#ffad45);color:#101522;border:0;padding:13px 28px;border-radius:30px;min-width:180px}.hint{font-size:12px;color:#8fa2b0;margin-top:18px}.toast{position:fixed;left:50%;top:84px;transform:translateX(-50%);padding:9px 16px;border-radius:30px;background:#091725d9;border:1px solid #ffffff20;color:#fff1bd;font-weight:700;white-space:nowrap;opacity:0;transition:opacity .2s;pointer-events:none}.toast.show{opacity:1}@media(min-width:700px){#hud{padding:18px 24px}#lightWrap{top:64px;left:24px;right:24px}}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icons/icon-192.png">
+
+</head>
+<body>
+<canvas id="game" aria-label="Parchhai game canvas"></canvas>
+<div id="hud"><div id="stats"><span>✦ <b id="score">0</b></span><span>LEVEL <b id="level">1</b></span><span>BEST <b id="best">0</b></span></div><div id="tools"><button id="pause" aria-label="Pause">Ⅱ</button><button id="sound" aria-label="Sound">♫ ON</button></div></div>
+<div id="lightWrap"><div id="light"></div></div><div class="toast" id="toast"></div>
+<div id="veil"><div class="panel"><h1 id="heading">Parchhai</h1><div id="sub">A firefly's last light</div><p id="message">Andhere jungle mein jugnu ko raasta dikhao. Angaare jama karo, roshni zinda rakho… lekin tumhari parchhai tumhare peeche hai.</p><button class="primary" id="start">Andhere mein utro</button><div class="hint">Ungli se drag karo • Desktop par Arrow Keys</div></div></div>
+<script>
+(()=>{
+'use strict';
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const el=id=>document.getElementById(id);let w=0,h=0,dpr=1;
+let player,target,ember,trail=[],particles=[],score=0,best=0,light=100,time=0,level=1,combo=0,lastCollect=-10,hitCooldown=0,playing=false,paused=false,soundOn=true,audio=null,toastTimer=0,shake=0,lastFrame=0;
+try{best=Number(localStorage.getItem('parchhai_best'))||0}catch(_){}
+el('best').textContent=best;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);w=innerWidth;h=innerHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);if(player){player.x=Math.min(w-15,Math.max(15,player.x));player.y=Math.min(h-15,Math.max(15,player.y));target.x=Math.min(w-15,Math.max(15,target.x));target.y=Math.min(h-15,Math.max(15,target.y));}}
+addEventListener('resize',resize);resize();
+function tone(freq,duration=.12,type='sine',volume=.055){if(!soundOn)return;try{audio=audio||new(window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();const o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.setValueAtTime(freq,audio.currentTime);g.gain.setValueAtTime(volume,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+duration);o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+duration)}catch(_){}}
+function notify(s){el('toast').textContent=s;el('toast').classList.add('show');toastTimer=1.8}
+function spawnEmber(){let p;do{p={x:28+Math.random()*(w-56),y:85+Math.random()*Math.max(100,h-125)}}while(player&&Math.hypot(p.x-player.x,p.y-player.y)<Math.min(130,w*.25));return p}
+function start(){resize();player={x:w/2,y:h*.56};target={x:player.x,y:player.y};ember=spawnEmber();trail=[];particles=[];score=0;level=1;combo=0;light=100;time=0;hitCooldown=0;shake=0;playing=true;paused=false;el('score').textContent='0';el('level').textContent='1';el('light').style.width='100%';el('pause').textContent='Ⅱ';el('veil').hidden=true;notify('Angaara pakdo!');tone(520,.18)}
+function shadows(){const out=[],count=Math.min(8,1+Math.floor(score/4));for(let i=1;i<=count;i++){const idx=trail.length-1-i*(65+Math.max(0,8-level)*4);if(idx>=0)out.push(trail[idx])}return out}
+function burst(x,y,color,n=18){for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,s=35+Math.random()*150;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.45+Math.random()*.55,max:1,size:1.5+Math.random()*3,color})}}
+function collect(){combo=time-lastCollect<2.4?combo+1:1;lastCollect=time;score++;light=Math.min(100,light+19+Math.min(combo,8)*1.5);burst(ember.x,ember.y,'#ffd866',24);tone(390*Math.pow(1.13,Math.min(combo,9)),.16,'sine');ember=spawnEmber();el('score').textContent=score;const next=1+Math.floor(score/5);if(next>level){level=next;el('level').textContent=level;notify('LEVEL '+level+' — Parchhai tez ho rahi hai!');tone(740,.25,'triangle')}else if(combo>=3)notify('COMBO ×'+combo);else notify('Angaara +1')}
+function endGame(){playing=false;const record=score>best;if(record){best=score;try{localStorage.setItem('parchhai_best',best)}catch(_){}el('best').textContent=best}el('heading').textContent=record?'Naya Record!':'Roshni bujh gayi';el('sub').textContent='Score '+score+'  •  Level '+level+'  •  '+Math.floor(time)+' sec';el('message').textContent=record?'Tumne andhere ko hara diya… filhaal. Kya tum apna record phir tod sakte ho?':'Jungle abhi bhi intezaar kar raha hai. Aur angaare jama karo, parchhaiyon se door raho.';el('start').textContent='Phir se khelo';el('veil').hidden=false;tone(95,.55,'sawtooth',.07)}
+function update(dt){time+=dt;hitCooldown=Math.max(0,hitCooldown-dt);toastTimer-=dt;if(toastTimer<=0)el('toast').classList.remove('show');const dx=target.x-player.x,dy=target.y-player.y,dist=Math.hypot(dx,dy),move=Math.min(dist,(250+level*13)*dt);if(dist>0.1){player.x+=dx/dist*move;player.y+=dy/dist*move}player.x=Math.max(10,Math.min(w-10,player.x));player.y=Math.max(70,Math.min(h-10,player.y));trail.push({x:player.x,y:player.y});if(trail.length>1000)trail.shift();
+light-=dt*(3.4+Math.min(6,score*.075)+level*.16);if(Math.hypot(player.x-ember.x,player.y-ember.y)<24)collect();
+if(hitCooldown<=0){for(const s of shadows()){if(Math.hypot(player.x-s.x,player.y-s.y)<21){light-=23;hitCooldown=1.15;combo=0;shake=9;burst(player.x,player.y,'#ff3864',14);tone(75,.28,'square',.07);notify('Parchhai ne chhu liya!');break}}}
+for(const p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.985;p.vy*=.985;p.life-=dt}particles=particles.filter(p=>p.life>0);shake=Math.max(0,shake-dt*25);el('light').style.width=Math.max(0,light)+'%';if(light<=0)endGame()}
+function glow(x,y,r,color,blur){ctx.save();ctx.shadowColor=color;ctx.shadowBlur=blur;ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();ctx.restore()}
+function draw(){ctx.save();if(shake)ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);const bg=ctx.createLinearGradient(0,0,w,h);bg.addColorStop(0,'#102d35');bg.addColorStop(.55,'#0a1b29');bg.addColorStop(1,'#080d1b');ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+// atmospheric forest silhouettes
+for(let i=0;i<18;i++){const px=(i*173+Math.sin(time*.12+i)*18)%w,base=h-(i%4)*28,hh=100+(i*47%190);ctx.fillStyle=i%2?'#102b2d':'#0b2029';ctx.beginPath();ctx.moveTo(px-35,base);ctx.lineTo(px,base-hh);ctx.lineTo(px+38,base);ctx.fill()}
+for(let i=0;i<85;i++){const px=(i*137.5+Math.sin(time*.2+i)*8)%w,py=(i*i*53.7)%h;ctx.fillStyle=i%3?'#244a42':'#183640';ctx.globalAlpha=.35;ctx.beginPath();ctx.arc(px,py,7+i%5*3,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
+// darkness mask and firefly light pool
+const radius=42+Math.max(0,light)*1.55+Math.sin(time*7)*3;const mask=ctx.createRadialGradient(player.x,player.y,8,player.x,player.y,radius*2.2);mask.addColorStop(0,'#07101c00');mask.addColorStop(.55,'#07101c55');mask.addColorStop(1,'#020610ed');ctx.fillStyle=mask;ctx.fillRect(0,0,w,h);
+// ember
+const pulse=1+Math.sin(time*7)*.2;glow(ember.x,ember.y,8*pulse,'#ff9b45',28);glow(ember.x,ember.y,3,'#fff0b0',12);
+// shadow echoes
+shadows().forEach((s,i)=>{ctx.globalAlpha=.65;glow(s.x,s.y,13+i*.35,'#090610',24);glow(s.x-4,s.y-3,2.3,'#ff3864',9);glow(s.x+4,s.y-3,2.3,'#ff3864',9)});ctx.globalAlpha=1;
+// particles
+particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life/p.max);glow(p.x,p.y,p.size,'#ffd866',8)});ctx.globalAlpha=1;
+if(hitCooldown<=0||(Math.floor(time*12)%2===0)){const bob=Math.sin(time*9)*3;glow(player.x,player.y-bob,7,'#ffe98a',30);glow(player.x-7,player.y-5-bob,3,'#d9f4ff',8);glow(player.x+7,player.y-5-bob,3,'#d9f4ff',8)}
+// vignette
+const v=ctx.createRadialGradient(w/2,h/2,Math.min(w,h)*.2,w/2,h/2,Math.max(w,h)*.75);v.addColorStop(0,'#0000');v.addColorStop(1,'#0008');ctx.fillStyle=v;ctx.fillRect(0,0,w,h);ctx.restore()}
+function frame(ts){const dt=Math.min(.04,(ts-lastFrame)/1000||0);lastFrame=ts;if(playing&&!paused){update(dt);draw()}else if(!playing){drawIdle()}requestAnimationFrame(frame)}
+function drawIdle(){if(!player)return;time+=.008;draw()}
+function pointer(e){const r=canvas.getBoundingClientRect();target={x:e.clientX-r.left,y:e.clientY-r.top}}
+canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);pointer(e)});canvas.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.buttons||e.pressure>0)pointer(e)});
+const keys={};addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){keys[e.key]=true;e.preventDefault()}});addEventListener('keyup',e=>delete keys[e.key]);
+// Keyboard movement updates target for desktop
+setInterval(()=>{if(!playing||paused)return;const speed=18;if(keys.ArrowLeft)target.x-=speed;if(keys.ArrowRight)target.x+=speed;if(keys.ArrowUp)target.y-=speed;if(keys.ArrowDown)target.y+=speed;target.x=Math.max(10,Math.min(w-10,target.x));target.y=Math.max(70,Math.min(h-10,target.y))},30);
+el('start').addEventListener('click',()=>{if(paused){paused=false;el('pause').textContent='Ⅱ';el('veil').hidden=true}else start()});el('pause').addEventListener('click',()=>{if(!playing)return;paused=!paused;el('pause').textContent=paused?'▶':'Ⅱ';if(paused){el('heading').textContent='Ruk jao';el('sub').textContent='Jungle abhi bhi saans le raha hai';el('message').textContent='Taiyaar ho jao, phir se andhere mein utro.';el('start').textContent='Jaari rakho';el('veil').hidden=false}else el('veil').hidden=true});el('sound').addEventListener('click',()=>{soundOn=!soundOn;el('sound').textContent=soundOn?'♫ ON':'♫ OFF';if(soundOn)tone(600,.1)});
+player={x:w/2,y:h*.56};target={x:player.x,y:player.y};ember=spawnEmber();requestAnimationFrame(frame);
+})();
+</script><script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}</script>
+</body></html>
